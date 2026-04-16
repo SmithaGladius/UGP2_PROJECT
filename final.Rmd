@@ -1,0 +1,428 @@
+---
+title: "bioinfomat"
+output: html_document
+date: "2026-03-28"
+---
+
+```{r setup, include=FALSE}
+options(repos = c(CRAN = "https://cloud.r-project.org"))
+```
+
+## R Markdown
+
+This is an R Markdown document. Markdown is a simple formatting syntax for authoring HTML, PDF, and MS Word documents. For more details on using R Markdown see <http://rmarkdown.rstudio.com>.
+
+When you click the **Knit** button a document will be generated that includes both content as well as the output of any embedded R code chunks within the document. You can embed an R code chunk like this:
+
+```{r cars}
+options(download.file.method = "libcurl")
+```
+
+## Including Plots
+
+You can also embed plots, for example:
+
+```{r pressure, echo=FALSE}
+options(download.file.method = "wininet")
+options(repos = c(CRAN = "http://cran.r-project.org"))
+```
+```{r}
+install.packages("BiocManager")
+```
+```{r}
+library(DESeq2)
+library(clusterProfiler)
+library(WGCNA)
+library(org.Hs.eg.db)
+```
+
+
+```{r}
+BiocManager::install("clusterProfiler")
+```
+```{r}
+BiocManager::install("WGCNA")
+```
+```{r}
+BiocManager::install("org.Hs.eg.db")
+```
+```{r}
+library(DESeq2)
+library(clusterProfiler)
+library(WGCNA)
+library(org.Hs.eg.db)
+```
+```{r}
+BiocManager::install("crayon")
+```{r}
+
+```{r}
+BiocManager::install("GO.db")
+```
+```{r}
+BiocManager::install("GO.db")
+```
+```{r}
+BiocManager::install("backports")
+```
+```{r}
+file_path <- "C:\\Users\\Smitha Gladius T S\\Downloads\\bioinfomatics\\project\\RNA.tsv\\GSE137129_raw_counts_GRCh38.p13_NCBI.tsv"
+```
+```{r}
+library(DESeq2)
+install.packages("tidyverse")
+library(tidyverse)
+
+# Load file
+counts <- read.delim(file_path, row.names = 1)
+
+# Check data
+dim(counts)
+head(counts)
+```
+```{r}
+# Remove non-numeric columns if any
+counts <- counts[, sapply(counts, is.numeric)]
+
+# Check again
+dim(counts)
+```
+```{r}
+colnames(counts)
+```
+```{r}
+series <- read.delim(
+  "C:/Users/Smitha Gladius T S/Downloads/bioinfomatics/project/RNA.tsv/GSE137129_series_matrix.txt",
+  comment.char = "!"
+)
+head(series)
+colnames(series)
+```
+```{r}
+# Get sample names
+samples <- colnames(counts)
+
+# Create condition vector
+condition <- c(rep("Control", 6), rep("UGP2", 6))
+
+# Create metadata
+metadata <- data.frame(
+  row.names = samples,
+  condition = factor(condition, levels = c("Control", "UGP2"))
+)
+
+# Verify
+metadata
+table(metadata$condition)
+```
+```{r}
+colnames(counts)
+metadata
+```
+```{r}
+dds <- DESeqDataSetFromMatrix(
+  countData = counts,
+  colData = metadata,
+  design = ~ condition
+)
+dds <- dds[rowSums(counts(dds)) > 10, ]
+dds <- DESeq(dds)
+```
+```{r}
+res <- results(dds)
+
+# Order by significance
+res <- res[order(res$padj), ]
+
+# View top genes
+head(res)
+```
+```{r}
+summary(res)
+```
+```{r}
+vsd <- vst(dds)
+
+plotPCA(vsd, intgroup = "condition")
+```
+```{r}
+library(ggplot2)
+
+res_df <- as.data.frame(res)
+
+ggplot(res_df, aes(x = log2FoldChange, y = -log10(padj))) +
+  geom_point(alpha = 0.5) +
+  theme_minimal() +
+  ggtitle("Volcano Plot")
+```
+```{r}
+sig_genes <- res_df[which(res_df$padj < 0.05 & abs(res_df$log2FoldChange) > 1), ]
+
+nrow(sig_genes)
+```
+```{r}
+gene_symbols <- rownames(sig_genes)
+gene_ids_input <- rownames(sig_genes)
+ego <- enrichGO(
+  gene = gene_ids_input,
+  OrgDb = org.Hs.eg.db,
+  keyType = "ENTREZID",
+  ont = "BP",
+  pAdjustMethod = "BH"
+)
+
+dotplot(ego, showCategory = 10)
+```
+```{r}
+library(WGCNA)
+
+# Use normalized data
+datExpr <- t(assay(vsd))
+
+# Check data
+dim(datExpr)
+```
+```{r}
+gsg <- goodSamplesGenes(datExpr, verbose = 3)
+
+datExpr <- datExpr[gsg$goodSamples, gsg$goodGenes]
+```
+```{r}
+sampleTree <- hclust(dist(datExpr), method = "average")
+plot(sampleTree, main = "Sample Clustering")
+```
+```{r}
+powers <- c(1:10)
+
+sft <- pickSoftThreshold(datExpr, powerVector = powers, verbose = 5)
+```
+```{r}
+softPower <- 6
+
+net <- blockwiseModules(
+  datExpr,
+  power = softPower,
+  TOMType = "unsigned",
+  minModuleSize = 30,
+  mergeCutHeight = 0.25,
+  verbose = 3
+)
+```
+```{r}
+moduleColors <- net$colors
+table(moduleColors)
+
+```
+```{r}
+traitData <- as.data.frame(metadata$condition)
+names(traitData) <- "Condition"
+
+moduleEigengenes <- net$MEs
+
+moduleTraitCor <- cor(moduleEigengenes, 
+                      as.numeric(traitData$Condition == "UGP2"))
+
+moduleTraitCor
+```
+```{r}
+pheatmap(moduleTraitCor,
+         cluster_rows = TRUE,
+         cluster_cols = FALSE,
+         main = "Module-Trait Relationship")
+```
+```{r}
+moduleTraitCor_sorted <- sort(moduleTraitCor[,1], decreasing = TRUE)
+
+moduleTraitCor_sorted
+```
+```{r}
+module_blue <- colnames(datExpr)[moduleColors == "blue"]
+module_turquoise <- colnames(datExpr)[moduleColors == "turquoise"]
+ego_blue <- enrichGO(
+  gene = module_blue,
+  OrgDb = org.Hs.eg.db,
+  keyType = "ENTREZID",
+  ont = "BP"
+)
+
+dotplot(ego_blue)
+```
+```{r}
+ego_turquoise <- enrichGO(
+  gene = module_turquoise,
+  OrgDb = org.Hs.eg.db,
+  keyType = "ENTREZID",
+  ont = "BP"
+)
+
+dotplot(ego_turquoise)
+```
+```{r}
+ekegg_blue <- enrichKEGG(
+  gene = module_blue,
+  organism = "hsa"
+)
+
+dotplot(ekegg_blue)
+
+```
+```{r}
+# BLUE module
+hub_blue <- rownames(kME)[order(kME[, "kMEblue"], decreasing = TRUE)[1:10]]
+
+# TURQUOISE module
+hub_turquoise <- rownames(kME)[order(kME[, "kMEturquoise"], decreasing = TRUE)[1:10]]
+
+hub_blue
+hub_turquoise
+```
+```{r}
+hub_blue %in% rownames(sig_genes)
+hub_turquoise %in% rownames(sig_genes)
+```
+```{r}
+library(pheatmap)
+
+# Combine genes
+top_genes <- unique(c(hub_blue, hub_turquoise))
+
+# Extract expression
+expr_matrix <- assay(vsd)[top_genes, ]
+
+pheatmap(expr_matrix,
+         annotation_col = metadata,
+         main = "Hub Gene Expression")
+```
+```{r}
+write.csv(sig_genes, "DE_genes.csv")
+write.csv(hub_blue, "hub_genes_blue.csv")
+```
+
+
+```{r}
+write.csv(hub_turquoise, "hub_genes_turquoise.csv")
+```
+```{r}
+# Correlation strength summary
+moduleTraitCor_sorted <- sort(moduleTraitCor[,1], decreasing = TRUE)
+moduleTraitCor_sorted
+```
+```{r}
+write.csv(sig_genes, "DE_genes.csv")
+write.csv(hub_blue, "hub_blue.csv")
+write.csv(hub_turquoise, "hub_turquoise.csv")
+write.csv(moduleTraitCor, "module_trait_correlation.csv")
+```
+```{r}
+
+```
+```{r}
+BiocManager::install("dorothea")
+
+
+```
+```{r}
+library(decoupleR)
+library(dorothea)
+library(dplyr)
+```
+```{r}
+counts_data <- read.delim("C:\\Users\\Smitha Gladius T S\\Downloads\\bioinfomatics\\project\\RNA.tsv\\GSE137129_raw_counts_GRCh38.p13_NCBI.tsv", row.names = 1)
+```
+```{r}
+dim(counts_data)
+head(counts_data[,1:3])
+```
+```{r}
+metadata
+colnames(counts_data)
+```
+```{r}
+metadata <- data.frame(
+  condition = factor(c(
+    "Control","Control","Control","Control","Control","Control",
+    "UGP2","UGP2","UGP2","UGP2","UGP2","UGP2"
+  ))
+)
+
+rownames(metadata) <- colnames(counts_data)
+```
+```{r}
+dds <- DESeqDataSetFromMatrix(
+  countData = counts_data,
+  colData = metadata,
+  design = ~ condition
+)
+```
+```{r}
+rownames(metadata)
+```
+```{r}
+# Make sure it's character
+tf_activity$condition <- as.character(tf_activity$condition)
+```
+```{r}
+head(tf_activity$condition)
+```
+```{r}
+tf_activity <- decoupleR::run_mlm(
+  mat = vsd_mat_symbol,
+  network = regulons,
+  .source = "tf",
+  .target = "target",
+  .mor = "mor",
+  minsize = 5
+)
+```
+```{r}
+tf_activity$group <- metadata$condition[
+  match(tf_activity$condition, rownames(metadata))
+]
+```
+```{r}
+table(tf_activity$group)
+```
+```{r}
+tf_activity <- tf_activity[!is.na(tf_activity$group), ]
+
+library(dplyr)
+library(tidyr)
+
+tf_summary <- tf_activity %>%
+  group_by(source, group) %>%
+  summarise(mean_activity = mean(score, na.rm = TRUE), .groups = "drop") %>%
+  pivot_wider(names_from = group, values_from = mean_activity) %>%
+  mutate(diff = UGP2 - Control) %>%
+  arrange(desc(abs(diff)))
+```
+```{r}
+head(tf_summary, 15)
+```
+```{r}
+top_up <- tf_summary %>% filter(diff > 0) %>% head(10)
+top_down <- tf_summary %>% filter(diff < 0) %>% head(10)
+```
+```{r}
+library(ggplot2)
+
+top_tf <- rbind(top_up, top_down)
+
+ggplot(top_tf, aes(x = reorder(source, diff), y = diff)) +
+  geom_bar(stat = "identity") +
+  coord_flip() +
+  theme_minimal() +
+  ggtitle("Key Transcription Factors in UGP2 Deficiency")
+```
+```{r}
+ggsave("TF_plot.png", width = 8, height = 6)
+```
+```{r}
+write.csv(tf_summary, "TF_results.csv")
+```
+
+
+# Filter high confidence interactions
+regulons <- dorothea_hs %>%
+  filter(confidence %in% c("A", "B", "C"))
+```
+
